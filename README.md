@@ -53,7 +53,8 @@ systemctl --user enable --now voicetype
 
 Bind these commands in your desktop environment's global shortcuts (e.g. KDE System Settings → Keyboard → Shortcuts):
 
-- **Toggle listening / transcribe:** `~/.local/bin/voicetype` (e.g. `Ctrl+Alt+V`)
+- **Toggle listening / paste:** `~/.local/bin/voicetype` (e.g. `Ctrl+Alt+V`)
+- **Stop listening & copy to clipboard only:** `~/.local/bin/voicetype --copy` (e.g. `Ctrl+Alt+C`)
 - **Cancel listening / transcription:** `~/.local/bin/voicetype --cancel` (e.g. `Ctrl+Alt+X`)
 - **Check daemon state:** `voicetype status` (`idle` / `listening` / `transcribing` / `stopped`)
 

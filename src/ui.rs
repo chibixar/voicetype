@@ -37,6 +37,7 @@ use wayland_client::{
 pub enum UiCommand {
     Listening {
         shortcut_hint: String,
+        copy_hint: String,
         cancel_hint: String,
     },
     Transcribing,
@@ -52,6 +53,7 @@ enum Mode {
     Hidden,
     Listening {
         shortcut_hint: String,
+        copy_hint: String,
         cancel_hint: String,
         started: Instant,
     },
@@ -127,10 +129,12 @@ impl PillApp {
         match cmd {
             UiCommand::Listening {
                 shortcut_hint,
+                copy_hint,
                 cancel_hint,
             } => {
                 self.mode = Mode::Listening {
                     shortcut_hint,
+                    copy_hint,
                     cancel_hint,
                     started: Instant::now(),
                 };
@@ -204,6 +208,7 @@ impl PillApp {
             Mode::Hidden => 1.0,
             Mode::Listening {
                 shortcut_hint,
+                copy_hint,
                 cancel_hint,
                 ..
             } => {
@@ -211,10 +216,16 @@ impl PillApp {
                 let mut x = 16.0 + 16.0 + 29.5;
                 x += measure_text(&cr, "Listening", "Sans Semi-Bold 9.5") + 8.0;
                 x += measure_text(&cr, "00:00", "Monospace 9") + 10.0;
+                let paste_label = if copy_hint.is_empty() { "transcribe" } else { "paste" };
                 if !shortcut_hint.is_empty() {
                     x += measure_text(&cr, "·", "Sans 9.5") + 7.0;
                     x += measure_text(&cr, shortcut_hint, "Sans Semi-Bold 8") + 12.0 + 5.0;
-                    x += measure_text(&cr, "transcribe", "Sans 8.5") + 8.0;
+                    x += measure_text(&cr, paste_label, "Sans 8.5") + 8.0;
+                }
+                if !copy_hint.is_empty() {
+                    x += measure_text(&cr, "·", "Sans 9.5") + 7.0;
+                    x += measure_text(&cr, copy_hint, "Sans Semi-Bold 8") + 12.0 + 5.0;
+                    x += measure_text(&cr, "copy", "Sans 8.5") + 8.0;
                 }
                 if !cancel_hint.is_empty() {
                     x += measure_text(&cr, "·", "Sans 9.5") + 7.0;
@@ -405,6 +416,7 @@ impl PillApp {
             Mode::Hidden => {}
             Mode::Listening {
                 shortcut_hint,
+                copy_hint,
                 cancel_hint,
                 started,
             } => {
@@ -436,10 +448,16 @@ impl PillApp {
                 x += draw_text(cr, x, cy, &timer, "Monospace 9", (0.63, 0.63, 0.67, 1.0)) + 10.0;
 
                 // Shortcut badges
+                let paste_label = if copy_hint.is_empty() { "transcribe" } else { "paste" };
                 if !shortcut_hint.is_empty() {
                     x += draw_text(cr, x, cy, "·", "Sans 9.5", (1.0, 1.0, 1.0, 0.25)) + 7.0;
                     x += draw_kbd_badge(cr, x, cy, shortcut_hint) + 5.0;
-                    x += draw_text(cr, x, cy, "transcribe", "Sans 8.5", (0.63, 0.63, 0.67, 1.0)) + 8.0;
+                    x += draw_text(cr, x, cy, paste_label, "Sans 8.5", (0.63, 0.63, 0.67, 1.0)) + 8.0;
+                }
+                if !copy_hint.is_empty() {
+                    x += draw_text(cr, x, cy, "·", "Sans 9.5", (1.0, 1.0, 1.0, 0.25)) + 7.0;
+                    x += draw_kbd_badge(cr, x, cy, copy_hint) + 5.0;
+                    x += draw_text(cr, x, cy, "copy", "Sans 8.5", (0.63, 0.63, 0.67, 1.0)) + 8.0;
                 }
                 if !cancel_hint.is_empty() {
                     x += draw_text(cr, x, cy, "·", "Sans 9.5", (1.0, 1.0, 1.0, 0.25)) + 7.0;

@@ -33,10 +33,11 @@ fn main() {
     let res = match mode {
         "daemon" => run_daemon(),
         "--cancel" | "cancel" => send_command("cancel"),
+        "--copy" | "copy" => send_command("copy"),
         "--toggle" | "toggle" | "" => send_command("toggle"),
         "status" => query_status(),
         "--help" | "-h" => {
-            println!("Usage: voicetype [toggle | --cancel | status | daemon]");
+            println!("Usage: voicetype [toggle | --copy | --cancel | status | daemon]");
             Ok(())
         }
         other => {
@@ -59,8 +60,8 @@ fn send_command(cmd: &str) -> Result<()> {
         return Ok(());
     }
 
-    // If canceling when daemon isn't even running, nothing to do
-    if cmd == "cancel" {
+    // If canceling or copy-finishing when daemon isn't even running, nothing to do
+    if cmd == "cancel" || cmd == "copy" {
         return Ok(());
     }
 
@@ -140,7 +141,8 @@ fn run_daemon() -> Result<()> {
         let cmd = line.trim();
 
         match cmd {
-            "toggle" => handle_toggle(&state, &ui, &groq, &win_tracker, &audio_level),
+            "toggle" => handle_toggle(&state, &ui, &groq, &win_tracker, &audio_level, false),
+            "copy" => handle_toggle(&state, &ui, &groq, &win_tracker, &audio_level, true),
             "cancel" => handle_cancel(&state, &ui),
             "status" => {
                 let s = match &*state.lock().unwrap() {
@@ -163,10 +165,14 @@ fn handle_toggle(
     groq: &Arc<Mutex<GroqClient>>,
     win_tracker: &Arc<WindowTracker>,
     audio_level: &Arc<AtomicU32>,
+    force_copy_only: bool,
 ) {
     let mut guard = state.lock().unwrap();
     match std::mem::replace(&mut *guard, DaemonState::Idle) {
         DaemonState::Idle => {
+            if force_copy_only {
+                return;
+            }
             let cfg = match Config::load() {
                 Ok(c) => c,
                 Err(e) => {
@@ -184,6 +190,7 @@ fn handle_toggle(
                     *guard = DaemonState::Listening { rec, target };
                     ui.send(UiCommand::Listening {
                         shortcut_hint: cfg.shortcut_hint,
+                        copy_hint: cfg.copy_hint,
                         cancel_hint: cfg.cancel_hint,
                     });
                 }
@@ -193,6 +200,11 @@ fn handle_toggle(
             }
         }
         DaemonState::Listening { rec, target } => {
+            let target = if force_copy_only {
+                WindowTarget::None
+            } else {
+                target
+            };
             let canceled = Arc::new(AtomicBool::new(false));
             *guard = DaemonState::Transcribing(Arc::clone(&canceled));
             drop(guard);
@@ -247,7 +259,10 @@ fn handle_toggle(
                             ui_cl.send(UiCommand::Hide);
                         }
                         Ok(text) => {
-                            let prev_clipboard = if cfg.preserve_clipboard && cfg.paste_mode != "type"
+                            let is_copy_only = matches!(target, WindowTarget::None);
+                            let prev_clipboard = if !is_copy_only
+                                && cfg.preserve_clipboard
+                                && cfg.paste_mode != "type"
                             {
                                 inject::snapshot_clipboard()
                             } else {

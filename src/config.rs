@@ -16,6 +16,7 @@ pub struct Config {
     pub preserve_clipboard: bool,
     pub proxy: String,
     pub shortcut_hint: String,
+    pub copy_hint: String,
     pub cancel_hint: String,
     pub ydotool_socket: String,
 }
@@ -80,7 +81,8 @@ impl Config {
             preserve_clipboard: get("PRESERVE_CLIPBOARD", "true").eq_ignore_ascii_case("true"),
             proxy: map.get("PROXY").cloned().unwrap_or_default(),
             shortcut_hint: get("SHORTCUT_HINT", "Ctrl+Alt+V"),
-            cancel_hint: get("CANCEL_HINT", "Ctrl+Alt+X"),
+            copy_hint: map.get("COPY_HINT").cloned().unwrap_or_default(),
+            cancel_hint: map.get("CANCEL_HINT").cloned().unwrap_or_default(),
             ydotool_socket,
         })
     }
