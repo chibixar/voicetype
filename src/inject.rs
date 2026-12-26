@@ -1,6 +1,30 @@
 use crate::config::Config;
 use std::io::Write;
 use std::process::{Command, Stdio};
+use std::thread;
+use std::time::Duration;
+
+/// Snapshots the current UTF-8 text clipboard (returns None if empty or non-text).
+pub fn snapshot_clipboard() -> Option<String> {
+    let out = Command::new("wl-paste")
+        .args(["--no-newline", "--type", "text/plain;charset=utf-8"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return None;
+    }
+    String::from_utf8(out.stdout).ok()
+}
+
+/// Restores a previously snapshotted clipboard on a background thread after paste settles.
+pub fn restore_clipboard_later(previous: String) {
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(180));
+        let _ = copy_wl(&previous, false);
+    });
+}
 
 pub fn copy_only(text: &str) {
     let _ = copy_wl(text, false);

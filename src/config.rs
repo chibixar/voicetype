@@ -13,6 +13,7 @@ pub struct Config {
     pub ai_cleanup: bool,
     pub llm_model: String,
     pub paste_mode: String,
+    pub preserve_clipboard: bool,
     pub proxy: String,
     pub shortcut_hint: String,
     pub cancel_hint: String,
@@ -76,6 +77,7 @@ impl Config {
             ai_cleanup: get("AI_CLEANUP", "true").eq_ignore_ascii_case("true"),
             llm_model: get("LLM_MODEL", "openai/gpt-oss-20b"),
             paste_mode: get("PASTE_MODE", "paste"),
+            preserve_clipboard: get("PRESERVE_CLIPBOARD", "true").eq_ignore_ascii_case("true"),
             proxy: map.get("PROXY").cloned().unwrap_or_default(),
             shortcut_hint: get("SHORTCUT_HINT", "Ctrl+Alt+V"),
             cancel_hint: get("CANCEL_HINT", "Ctrl+Alt+X"),
@@ -116,12 +118,25 @@ mod tests {
             GROQ_API_KEY="gsk_test123"
             LANGUAGE=''
             AI_CLEANUP=true
+            PRESERVE_CLIPBOARD="false"
             PROXY='http://127.0.0.1:12334'
         "#;
         let map = Config::parse_env(raw);
         assert_eq!(map.get("GROQ_API_KEY").map(String::as_str), Some("gsk_test123"));
         assert_eq!(map.get("LANGUAGE").map(String::as_str), Some(""));
         assert_eq!(map.get("AI_CLEANUP").map(String::as_str), Some("true"));
+        assert_eq!(map.get("PRESERVE_CLIPBOARD").map(String::as_str), Some("false"));
         assert_eq!(map.get("PROXY").map(String::as_str), Some("http://127.0.0.1:12334"));
+    }
+
+    #[test]
+    fn ignores_malformed_lines_and_preserves_equals_in_values() {
+        let raw = "NO_EQUALS_HERE\nWHISPER_PROMPT=\"a=b, Groq, Rust\"\n";
+        let map = Config::parse_env(raw);
+        assert!(!map.contains_key("NO_EQUALS_HERE"));
+        assert_eq!(
+            map.get("WHISPER_PROMPT").map(String::as_str),
+            Some("a=b, Groq, Rust")
+        );
     }
 }

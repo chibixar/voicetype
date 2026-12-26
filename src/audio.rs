@@ -105,7 +105,11 @@ impl AudioRecorder {
         if pcm.len() < 8000 {
             return Vec::new();
         }
-        encode_wav(&pcm)
+        let trimmed = trim_silence(&pcm);
+        if trimmed.len() < 4800 {
+            return Vec::new();
+        }
+        encode_wav(trimmed)
     }
 
     pub fn cancel(mut self) {
@@ -120,6 +124,43 @@ impl Drop for AudioRecorder {
     fn drop(&mut self) {
         self.kill_child();
     }
+}
+
+/// Trims leading and trailing near-silence from 16 kHz s16le mono PCM while
+/// keeping ~120ms of padding on each side so soft consonants are never clipped.
+fn trim_silence(pcm: &[u8]) -> &[u8] {
+    const FRAME_BYTES: usize = 640; // 20ms at 16kHz * 2 bytes
+    const PAD_FRAMES: usize = 6; // 120ms padding on each side
+    const RMS_THRESHOLD: f64 = 0.008;
+
+    let total_frames = pcm.len() / FRAME_BYTES;
+    if total_frames <= PAD_FRAMES * 2 {
+        return pcm;
+    }
+
+    let is_voiced = |frame_idx: usize| -> bool {
+        let start = frame_idx * FRAME_BYTES;
+        let slice = &pcm[start..start + FRAME_BYTES];
+        let mut sum_sq = 0.0f64;
+        for chunk in slice.chunks_exact(2) {
+            let s = i16::from_le_bytes([chunk[0], chunk[1]]) as f64 / 32768.0;
+            sum_sq += s * s;
+        }
+        let rms = (sum_sq / (FRAME_BYTES / 2) as f64).sqrt();
+        rms >= RMS_THRESHOLD
+    };
+
+    let Some(first) = (0..total_frames).find(|&i| is_voiced(i)) else {
+        return &[];
+    };
+    let last = (0..total_frames)
+        .rev()
+        .find(|&i| is_voiced(i))
+        .unwrap_or(first);
+
+    let start_frame = first.saturating_sub(PAD_FRAMES);
+    let end_frame = (last + 1 + PAD_FRAMES).min(total_frames);
+    &pcm[start_frame * FRAME_BYTES..end_frame * FRAME_BYTES]
 }
 
 fn encode_wav(pcm: &[u8]) -> Vec<u8> {
@@ -159,5 +200,26 @@ mod tests {
         assert_eq!(&wav[12..16], b"fmt ");
         assert_eq!(u32::from_le_bytes(wav[24..28].try_into().unwrap()), 16_000);
         assert_eq!(u32::from_le_bytes(wav[40..44].try_into().unwrap()), 3200);
+    }
+
+    #[test]
+    fn trims_leading_and_trailing_silence_with_padding() {
+        // 1s silence + 0.2s loud tone + 1s silence (at 32000 bytes/sec)
+        let mut pcm = vec![0u8; 32_000];
+        for _ in 0..3_200 {
+            pcm.extend_from_slice(&8000i16.to_le_bytes());
+        }
+        pcm.extend_from_slice(&vec![0u8; 32_000]);
+
+        let trimmed = trim_silence(&pcm);
+        // Should be much shorter than original 70400 bytes, but include 240ms padding + 200ms tone
+        assert!(trimmed.len() < 20_000);
+        assert!(trimmed.len() >= 12_800);
+    }
+
+    #[test]
+    fn returns_empty_for_pure_silence() {
+        let silent = vec![0u8; 64_000];
+        assert!(trim_silence(&silent).is_empty());
     }
 }

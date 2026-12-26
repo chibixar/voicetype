@@ -67,13 +67,38 @@ impl GroqClient {
     }
 
     pub fn transcribe(&self, cfg: &Config, wav_bytes: Vec<u8>) -> Result<String> {
-        let file_part = multipart::Part::bytes(wav_bytes)
+        match self.transcribe_with_model(cfg, &cfg.whisper_model, &wav_bytes) {
+            Ok(text) => Ok(text),
+            Err(TranscribeError::RateLimited(msg)) => {
+                if let Some(fallback) = fallback_whisper_model(&cfg.whisper_model) {
+                    eprintln!(
+                        "[voicetype] {} hit 429 ({msg}), retrying with {fallback}",
+                        cfg.whisper_model
+                    );
+                    self.transcribe_with_model(cfg, fallback, &wav_bytes)
+                        .map_err(|e| anyhow!(e.into_message()))
+                } else {
+                    Err(anyhow!(msg))
+                }
+            }
+            Err(TranscribeError::Other(e)) => Err(e),
+        }
+    }
+
+    fn transcribe_with_model(
+        &self,
+        cfg: &Config,
+        model: &str,
+        wav_bytes: &[u8],
+    ) -> std::result::Result<String, TranscribeError> {
+        let file_part = multipart::Part::bytes(wav_bytes.to_vec())
             .file_name("audio.wav")
-            .mime_str("audio/wav")?;
+            .mime_str("audio/wav")
+            .map_err(|e| TranscribeError::Other(e.into()))?;
 
         let mut form = multipart::Form::new()
             .part("file", file_part)
-            .text("model", cfg.whisper_model.clone())
+            .text("model", model.to_string())
             .text("temperature", "0")
             .text("response_format", "json");
 
@@ -90,7 +115,8 @@ impl GroqClient {
             .bearer_auth(&cfg.groq_api_key)
             .multipart(form)
             .send()
-            .context("Network/proxy request to Groq failed")?;
+            .context("Network/proxy request to Groq failed")
+            .map_err(TranscribeError::Other)?;
 
         let status = resp.status();
         let body = resp.text().unwrap_or_default();
@@ -101,11 +127,15 @@ impl GroqClient {
                 .and_then(|e| e.error)
                 .and_then(|e| e.message)
                 .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
-            return Err(anyhow!(msg));
+            if status.as_u16() == 429 {
+                return Err(TranscribeError::RateLimited(msg));
+            }
+            return Err(TranscribeError::Other(anyhow!(msg)));
         }
 
-        let parsed: WhisperResponse =
-            serde_json::from_str(&body).context("Invalid Whisper JSON response")?;
+        let parsed: WhisperResponse = serde_json::from_str(&body)
+            .context("Invalid Whisper JSON response")
+            .map_err(TranscribeError::Other)?;
         Ok(parsed.text.unwrap_or_default().trim().to_string())
     }
 
@@ -162,5 +192,45 @@ impl GroqClient {
         }
 
         raw_text.to_string()
+    }
+}
+
+enum TranscribeError {
+    RateLimited(String),
+    Other(anyhow::Error),
+}
+
+impl TranscribeError {
+    fn into_message(self) -> String {
+        match self {
+            Self::RateLimited(m) => m,
+            Self::Other(e) => e.to_string(),
+        }
+    }
+}
+
+fn fallback_whisper_model(current: &str) -> Option<&'static str> {
+    match current {
+        "whisper-large-v3" => Some("whisper-large-v3-turbo"),
+        "whisper-large-v3-turbo" => Some("whisper-large-v3"),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selects_alternate_whisper_model_on_rate_limit() {
+        assert_eq!(
+            fallback_whisper_model("whisper-large-v3"),
+            Some("whisper-large-v3-turbo")
+        );
+        assert_eq!(
+            fallback_whisper_model("whisper-large-v3-turbo"),
+            Some("whisper-large-v3")
+        );
+        assert_eq!(fallback_whisper_model("custom-model"), None);
     }
 }

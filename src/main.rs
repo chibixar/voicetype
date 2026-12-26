@@ -247,6 +247,13 @@ fn handle_toggle(
                             ui_cl.send(UiCommand::Hide);
                         }
                         Ok(text) => {
+                            let prev_clipboard = if cfg.preserve_clipboard && cfg.paste_mode != "type"
+                            {
+                                inject::snapshot_clipboard()
+                            } else {
+                                None
+                            };
+
                             // Always copy to clipboard FIRST so wl-copy's Wayland focus popup
                             // never steals focus away from the target window right before pasting.
                             if cfg.paste_mode != "type" {
@@ -269,6 +276,9 @@ fn handle_toggle(
                                                 "Copied to clipboard".into(),
                                             ));
                                         } else {
+                                            if let Some(prev) = prev_clipboard {
+                                                inject::restore_clipboard_later(prev);
+                                            }
                                             ui_cl.send(UiCommand::Done(status.to_string()));
                                         }
                                     } else {
@@ -283,6 +293,9 @@ fn handle_toggle(
                                     if status == "Copied" {
                                         ui_cl.send(UiCommand::Copied("Copied to clipboard".into()));
                                     } else {
+                                        if let Some(prev) = prev_clipboard {
+                                            inject::restore_clipboard_later(prev);
+                                        }
                                         ui_cl.send(UiCommand::Done(status.to_string()));
                                     }
                                 }
