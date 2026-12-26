@@ -35,18 +35,23 @@ pub fn copy_only(text: &str) {
 /// Assumes `copy_only(text)` was already called when `paste_mode == "paste"`.
 pub fn trigger_paste(cfg: &Config, text: &str) -> &'static str {
     if cfg.paste_mode == "type" {
-        if let Ok(status) = Command::new("ydotool")
+        let typed = Command::new("ydotool")
             .env("YDOTOOL_SOCKET", &cfg.ydotool_socket)
             .args(["type", "--key-delay", "1", "--", text])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
-        {
-            if status.success() {
-                return "Typed";
-            }
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if typed {
+            return "Typed";
         }
+        // Never fall through to Shift+Insert here: in "type" mode the clipboard
+        // still holds the user's previous contents, so pasting would inject stale
+        // text. Fall back to putting the new transcript on the clipboard instead.
+        copy_only(text);
+        return "Copied";
     }
 
     // 42 = LeftShift, 110 = Insert
