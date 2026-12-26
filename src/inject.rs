@@ -1,15 +1,15 @@
 use crate::config::Config;
 use std::io::Write;
 use std::process::{Command, Stdio};
-use std::thread;
-use std::time::Duration;
 
 pub fn copy_only(text: &str) {
     let _ = copy_wl(text, false);
     let _ = copy_wl(text, true);
 }
 
-pub fn inject_text(cfg: &Config, text: &str) -> &'static str {
+/// Triggers typing or Shift+Insert into the currently focused window.
+/// Assumes `copy_only(text)` was already called when `paste_mode == "paste"`.
+pub fn trigger_paste(cfg: &Config, text: &str) -> &'static str {
     if cfg.paste_mode == "type" {
         if let Ok(status) = Command::new("ydotool")
             .env("YDOTOOL_SOCKET", &cfg.ydotool_socket)
@@ -24,11 +24,6 @@ pub fn inject_text(cfg: &Config, text: &str) -> &'static str {
             }
         }
     }
-
-    // Set both Wayland clipboard and primary selection so Shift+Insert works in terminals & GUI apps
-    copy_only(text);
-
-    thread::sleep(Duration::from_millis(35));
 
     // 42 = LeftShift, 110 = Insert
     if let Ok(status) = Command::new("ydotool")

@@ -246,34 +246,48 @@ fn handle_toggle(
                         Ok(text) if text.is_empty() => {
                             ui_cl.send(UiCommand::Hide);
                         }
-                        Ok(text) => match target {
-                            WindowTarget::None => {
+                        Ok(text) => {
+                            // Always copy to clipboard FIRST so wl-copy's Wayland focus popup
+                            // never steals focus away from the target window right before pasting.
+                            if cfg.paste_mode != "type" {
                                 inject::copy_only(&text);
-                                ui_cl.send(UiCommand::Copied("Copied to clipboard".into()));
+                                thread::sleep(Duration::from_millis(30));
                             }
-                            WindowTarget::Window(ref uuid) => {
-                                if tracker_cl.focus_window(uuid) {
-                                    thread::sleep(Duration::from_millis(35));
-                                    let status = inject::inject_text(&cfg, &text);
+                            match target {
+                                WindowTarget::None => {
+                                    if cfg.paste_mode == "type" {
+                                        inject::copy_only(&text);
+                                    }
+                                    ui_cl.send(UiCommand::Copied("Copied to clipboard".into()));
+                                }
+                                WindowTarget::Window(ref uuid) => {
+                                    if tracker_cl.focus_window(uuid) {
+                                        thread::sleep(Duration::from_millis(45));
+                                        let status = inject::trigger_paste(&cfg, &text);
+                                        if status == "Copied" {
+                                            ui_cl.send(UiCommand::Copied(
+                                                "Copied to clipboard".into(),
+                                            ));
+                                        } else {
+                                            ui_cl.send(UiCommand::Done(status.to_string()));
+                                        }
+                                    } else {
+                                        if cfg.paste_mode == "type" {
+                                            inject::copy_only(&text);
+                                        }
+                                        ui_cl.send(UiCommand::Copied("Copied to clipboard".into()));
+                                    }
+                                }
+                                WindowTarget::Unsupported => {
+                                    let status = inject::trigger_paste(&cfg, &text);
                                     if status == "Copied" {
                                         ui_cl.send(UiCommand::Copied("Copied to clipboard".into()));
                                     } else {
                                         ui_cl.send(UiCommand::Done(status.to_string()));
                                     }
-                                } else {
-                                    inject::copy_only(&text);
-                                    ui_cl.send(UiCommand::Copied("Copied to clipboard".into()));
                                 }
                             }
-                            WindowTarget::Unsupported => {
-                                let status = inject::inject_text(&cfg, &text);
-                                if status == "Copied" {
-                                    ui_cl.send(UiCommand::Copied("Copied to clipboard".into()));
-                                } else {
-                                    ui_cl.send(UiCommand::Done(status.to_string()));
-                                }
-                            }
-                        },
+                        }
                         Err(e) => {
                             eprintln!("[voicetype] Transcription error: {e:#}");
                             ui_cl.send(UiCommand::Error(e.to_string()));

@@ -138,46 +138,68 @@ impl WindowTracker {
             gio::Cancellable::NONE,
         );
 
-        let load_res = conn
-            .call_sync(
-                Some("org.kde.KWin"),
-                "/Scripting",
-                "org.kde.kwin.Scripting",
-                "loadScript",
-                Some(&(&path_str, name).to_variant()),
-                None,
-                gio::DBusCallFlags::NONE,
-                500,
-                gio::Cancellable::NONE,
-            )
-            .ok()?;
+        let load_res = match conn.call_sync(
+            Some("org.kde.KWin"),
+            "/Scripting",
+            "org.kde.kwin.Scripting",
+            "loadScript",
+            Some(&(&path_str, name).to_variant()),
+            None,
+            gio::DBusCallFlags::NONE,
+            500,
+            gio::Cancellable::NONE,
+        ) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("[voicetype] KWin loadScript failed: {e}");
+                let _ = fs::remove_file(&script_path);
+                return None;
+            }
+        };
 
-        let (script_id,): (i32,) = load_res.get()?;
+        let Some((script_id,)) = load_res.get::<(i32,)>() else {
+            eprintln!("[voicetype] KWin loadScript unexpected reply: {load_res:?}");
+            let _ = fs::remove_file(&script_path);
+            return None;
+        };
         if script_id < 0 {
+            eprintln!("[voicetype] KWin loadScript returned {script_id}");
             let _ = fs::remove_file(&script_path);
             return None;
         }
 
         let script_obj = format!("/Scripting/Script{script_id}");
-        let run_ok = conn
-            .call_sync(
-                Some("org.kde.KWin"),
-                &script_obj,
-                "org.kde.kwin.Script",
-                "run",
-                None,
-                None,
-                gio::DBusCallFlags::NONE,
-                500,
-                gio::Cancellable::NONE,
-            )
-            .is_ok();
+        let run_ok = match conn.call_sync(
+            Some("org.kde.KWin"),
+            &script_obj,
+            "org.kde.kwin.Script",
+            "run",
+            None,
+            None,
+            gio::DBusCallFlags::NONE,
+            500,
+            gio::Cancellable::NONE,
+        ) {
+            Ok(_) => true,
+            Err(e) => {
+                eprintln!("[voicetype] KWin Script{script_id}.run failed: {e}");
+                false
+            }
+        };
 
         let msg = if run_ok {
-            self.rx
+            match self
+                .rx
                 .lock()
                 .ok()
-                .and_then(|rx| rx.recv_timeout(Duration::from_millis(250)).ok())
+                .and_then(|rx| rx.recv_timeout(Duration::from_millis(300)).ok())
+            {
+                Some(m) => Some(m),
+                None => {
+                    eprintln!("[voicetype] KWin script '{name}' timed out waiting for D-Bus Report");
+                    None
+                }
+            }
         } else {
             None
         };
