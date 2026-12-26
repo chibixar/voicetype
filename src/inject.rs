@@ -4,6 +4,11 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
+pub fn copy_only(text: &str) {
+    let _ = copy_wl(text, false);
+    let _ = copy_wl(text, true);
+}
+
 pub fn inject_text(cfg: &Config, text: &str) -> &'static str {
     if cfg.paste_mode == "type" {
         if let Ok(status) = Command::new("ydotool")
@@ -21,8 +26,7 @@ pub fn inject_text(cfg: &Config, text: &str) -> &'static str {
     }
 
     // Set both Wayland clipboard and primary selection so Shift+Insert works in terminals & GUI apps
-    let _ = copy_wl(text, false);
-    let _ = copy_wl(text, true);
+    copy_only(text);
 
     thread::sleep(Duration::from_millis(35));
 

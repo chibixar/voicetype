@@ -3,6 +3,7 @@ mod config;
 mod groq;
 mod inject;
 mod ui;
+mod window;
 
 use anyhow::{Context, Result};
 use audio::AudioRecorder;
@@ -19,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use ui::{UiCommand, UiHandle};
+use window::{WindowTarget, WindowTracker};
 
 fn socket_path() -> PathBuf {
     Config::runtime_dir().join("voicetype.sock")
@@ -100,7 +102,10 @@ fn query_status() -> Result<()> {
 
 enum DaemonState {
     Idle,
-    Listening(AudioRecorder),
+    Listening {
+        rec: AudioRecorder,
+        target: WindowTarget,
+    },
     Transcribing(Arc<AtomicBool>),
 }
 
@@ -114,6 +119,7 @@ fn run_daemon() -> Result<()> {
 
     let audio_level = Arc::new(AtomicU32::new(0));
     let ui = Arc::new(UiHandle::spawn(Arc::clone(&audio_level))?);
+    let win_tracker = Arc::new(WindowTracker::new());
 
     let initial_proxy = Config::load().map(|c| c.proxy).unwrap_or_default();
     let groq = Arc::new(Mutex::new(GroqClient::new(&initial_proxy)?));
@@ -134,12 +140,12 @@ fn run_daemon() -> Result<()> {
         let cmd = line.trim();
 
         match cmd {
-            "toggle" => handle_toggle(&state, &ui, &groq, &audio_level),
+            "toggle" => handle_toggle(&state, &ui, &groq, &win_tracker, &audio_level),
             "cancel" => handle_cancel(&state, &ui),
             "status" => {
                 let s = match &*state.lock().unwrap() {
                     DaemonState::Idle => "idle\n",
-                    DaemonState::Listening(_) => "listening\n",
+                    DaemonState::Listening { .. } => "listening\n",
                     DaemonState::Transcribing(_) => "transcribing\n",
                 };
                 let _ = stream.write_all(s.as_bytes());
@@ -155,6 +161,7 @@ fn handle_toggle(
     state: &Arc<Mutex<DaemonState>>,
     ui: &Arc<UiHandle>,
     groq: &Arc<Mutex<GroqClient>>,
+    win_tracker: &Arc<WindowTracker>,
     audio_level: &Arc<AtomicU32>,
 ) {
     let mut guard = state.lock().unwrap();
@@ -171,9 +178,10 @@ fn handle_toggle(
                 ui.send(UiCommand::Error("Missing GROQ_API_KEY in config.env".into()));
                 return;
             }
+            let target = win_tracker.capture_active_window();
             match AudioRecorder::start(Arc::clone(audio_level)) {
                 Ok(rec) => {
-                    *guard = DaemonState::Listening(rec);
+                    *guard = DaemonState::Listening { rec, target };
                     ui.send(UiCommand::Listening {
                         shortcut_hint: cfg.shortcut_hint,
                         cancel_hint: cfg.cancel_hint,
@@ -184,7 +192,7 @@ fn handle_toggle(
                 }
             }
         }
-        DaemonState::Listening(rec) => {
+        DaemonState::Listening { rec, target } => {
             let canceled = Arc::new(AtomicBool::new(false));
             *guard = DaemonState::Transcribing(Arc::clone(&canceled));
             drop(guard);
@@ -194,6 +202,7 @@ fn handle_toggle(
             let state_cl = Arc::clone(state);
             let ui_cl = Arc::clone(ui);
             let groq_cl = Arc::clone(groq);
+            let tracker_cl = Arc::clone(win_tracker);
 
             thread::spawn(move || {
                 let wav = rec.stop_to_wav();
@@ -237,10 +246,34 @@ fn handle_toggle(
                         Ok(text) if text.is_empty() => {
                             ui_cl.send(UiCommand::Hide);
                         }
-                        Ok(text) => {
-                            let status = inject::inject_text(&cfg, &text);
-                            ui_cl.send(UiCommand::Done(status.to_string()));
-                        }
+                        Ok(text) => match target {
+                            WindowTarget::None => {
+                                inject::copy_only(&text);
+                                ui_cl.send(UiCommand::Copied("Copied to clipboard".into()));
+                            }
+                            WindowTarget::Window(ref uuid) => {
+                                if tracker_cl.focus_window(uuid) {
+                                    thread::sleep(Duration::from_millis(35));
+                                    let status = inject::inject_text(&cfg, &text);
+                                    if status == "Copied" {
+                                        ui_cl.send(UiCommand::Copied("Copied to clipboard".into()));
+                                    } else {
+                                        ui_cl.send(UiCommand::Done(status.to_string()));
+                                    }
+                                } else {
+                                    inject::copy_only(&text);
+                                    ui_cl.send(UiCommand::Copied("Copied to clipboard".into()));
+                                }
+                            }
+                            WindowTarget::Unsupported => {
+                                let status = inject::inject_text(&cfg, &text);
+                                if status == "Copied" {
+                                    ui_cl.send(UiCommand::Copied("Copied to clipboard".into()));
+                                } else {
+                                    ui_cl.send(UiCommand::Done(status.to_string()));
+                                }
+                            }
+                        },
                         Err(e) => {
                             eprintln!("[voicetype] Transcription error: {e:#}");
                             ui_cl.send(UiCommand::Error(e.to_string()));
@@ -260,7 +293,7 @@ fn handle_toggle(
 fn handle_cancel(state: &Arc<Mutex<DaemonState>>, ui: &Arc<UiHandle>) {
     let mut guard = state.lock().unwrap();
     match std::mem::replace(&mut *guard, DaemonState::Idle) {
-        DaemonState::Listening(rec) => {
+        DaemonState::Listening { rec, .. } => {
             drop(guard);
             rec.cancel();
             ui.send(UiCommand::Cancelled);

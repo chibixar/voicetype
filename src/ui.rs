@@ -41,6 +41,7 @@ pub enum UiCommand {
     },
     Transcribing,
     Done(String),
+    Copied(String),
     Cancelled,
     Error(String),
     Hide,
@@ -56,6 +57,10 @@ enum Mode {
     },
     Transcribing,
     Done {
+        label: String,
+        hide_at: Instant,
+    },
+    Copied {
         label: String,
         hide_at: Instant,
     },
@@ -148,6 +153,14 @@ impl PillApp {
                 self.ensure_surface();
                 self.schedule_frame(loop_handle);
             }
+            UiCommand::Copied(label) => {
+                self.mode = Mode::Copied {
+                    label,
+                    hide_at: Instant::now() + Duration::from_millis(1800),
+                };
+                self.ensure_surface();
+                self.schedule_frame(loop_handle);
+            }
             UiCommand::Cancelled => {
                 self.mode = Mode::Cancelled {
                     hide_at: Instant::now() + Duration::from_millis(650),
@@ -215,6 +228,12 @@ impl PillApp {
             }
             Mode::Done { label, .. } => {
                 18.0 + measure_text(&cr, "✓", "Sans Bold 10.5")
+                    + 7.0
+                    + measure_text(&cr, label, "Sans Semi-Bold 9.5")
+                    + 18.0
+            }
+            Mode::Copied { label, .. } => {
+                18.0 + measure_text(&cr, "⧉", "Sans Bold 10.5")
                     + 7.0
                     + measure_text(&cr, label, "Sans Semi-Bold 9.5")
                     + 18.0
@@ -290,6 +309,7 @@ impl PillApp {
                     TimeoutAction::Drop
                 }
                 Mode::Done { hide_at, .. }
+                | Mode::Copied { hide_at, .. }
                 | Mode::Cancelled { hide_at }
                 | Mode::Error { hide_at, .. } => {
                     if Instant::now() >= *hide_at {
@@ -451,6 +471,18 @@ impl PillApp {
             Mode::Done { label, .. } => {
                 let x = 18.0;
                 let w_icon = draw_text(cr, x, cy, "✓", "Sans Bold 10.5", (0.29, 0.87, 0.50, 1.0));
+                let _ = draw_text(
+                    cr,
+                    x + w_icon + 7.0,
+                    cy,
+                    label,
+                    "Sans Semi-Bold 9.5",
+                    (0.96, 0.96, 0.97, 1.0),
+                );
+            }
+            Mode::Copied { label, .. } => {
+                let x = 18.0;
+                let w_icon = draw_text(cr, x, cy, "⧉", "Sans Bold 10.5", (0.98, 0.75, 0.14, 1.0));
                 let _ = draw_text(
                     cr,
                     x + w_icon + 7.0,
