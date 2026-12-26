@@ -1,6 +1,7 @@
 mod audio;
 mod config;
 mod groq;
+mod history;
 mod inject;
 mod ui;
 mod window;
@@ -35,9 +36,17 @@ fn main() {
         "--cancel" | "cancel" => send_command("cancel"),
         "--copy" | "copy" => send_command("copy"),
         "--toggle" | "toggle" | "" => send_command("toggle"),
+        "last" => cmd_last(),
+        "history" => {
+            let n = args
+                .get(1)
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(20);
+            cmd_history(n)
+        }
         "status" => query_status(),
         "--help" | "-h" => {
-            println!("Usage: voicetype [toggle | --copy | --cancel | status | daemon]");
+            println!("Usage: voicetype [toggle | --copy | --cancel | last | history [N] | status | daemon]");
             Ok(())
         }
         other => {
@@ -85,6 +94,32 @@ fn send_command(cmd: &str) -> Result<()> {
     }
 
     anyhow::bail!("Timed out waiting for voicetype daemon socket")
+}
+
+fn cmd_last() -> Result<()> {
+    match history::last() {
+        Some(text) => {
+            inject::copy_only(&text);
+            println!("{text}");
+            Ok(())
+        }
+        None => {
+            eprintln!("No dictation history yet");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn cmd_history(limit: usize) -> Result<()> {
+    let entries = history::list(limit);
+    if entries.is_empty() {
+        println!("(empty)");
+        return Ok(());
+    }
+    for (i, entry) in entries.iter().enumerate() {
+        println!("{:>2}. {}", i + 1, entry);
+    }
+    Ok(())
 }
 
 fn query_status() -> Result<()> {
@@ -259,6 +294,7 @@ fn handle_toggle(
                             ui_cl.send(UiCommand::Hide);
                         }
                         Ok(text) => {
+                            history::append(&text);
                             let is_copy_only = matches!(target, WindowTarget::None);
                             let prev_clipboard = if !is_copy_only
                                 && cfg.preserve_clipboard

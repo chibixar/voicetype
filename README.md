@@ -8,7 +8,8 @@ Fast, system-wide voice dictation for Linux Wayland (KDE Plasma, Hyprland, Sway,
 - **Resident daemon (`~15 MB` RAM, 0% CPU when idle)** — wakes over a Unix domain socket in milliseconds and cleanly destroys its layer surface when hidden.
 - **In-memory PipeWire capture** — streams raw 16 kHz mono PCM from `pw-record` in RAM with zero temporary files.
 - **Groq Whisper + optional LLM cleanup** — reuses a persistent keep-alive HTTP/2 connection (with optional proxy support) to run `whisper-large-v3` and optional transcript cleanup (`openai/gpt-oss-20b`).
-- **Works in terminals and GUI apps** — copies to both Wayland clipboard and primary selection and pastes via `ydotool` (`Shift+Insert`), supporting full Unicode.
+- **Multi-compositor window pinning** — remembers the active window on KWin (KDE Plasma 6), Hyprland, and Sway, refocusing it before pasting (or falling back to clipboard-only with a visual pill when no app window is focused).
+- **Ephemeral transcript history** — `voicetype last` re-copies the latest dictation; `voicetype history [N]` lists recent entries from `$XDG_RUNTIME_DIR/voicetype.history`.
 
 ## Requirements
 
@@ -56,6 +57,8 @@ Bind these commands in your desktop environment's global shortcuts (e.g. KDE Sys
 - **Toggle listening / paste:** `~/.local/bin/voicetype` (e.g. `Ctrl+Alt+V`)
 - **Stop listening & copy to clipboard only:** `~/.local/bin/voicetype --copy` (e.g. `Ctrl+Alt+C`)
 - **Cancel listening / transcription:** `~/.local/bin/voicetype --cancel` (e.g. `Ctrl+Alt+X`)
+- **Re-copy last transcript:** `voicetype last`
+- **View recent history:** `voicetype history [N]`
 - **Check daemon state:** `voicetype status` (`idle` / `listening` / `transcribing` / `stopped`)
 
 ## License
