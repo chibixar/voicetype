@@ -92,8 +92,8 @@ impl AudioRecorder {
     }
 
     pub fn stop_to_wav(mut self) -> Vec<u8> {
-        // Brief tail capture so the final syllable isn't clipped before stopping pw-record
-        thread::sleep(std::time::Duration::from_millis(60));
+        // Brief tail capture so the final word isn't clipped when pressing the shortcut right as speech ends
+        thread::sleep(std::time::Duration::from_millis(120));
         self.kill_child();
         let pcm = self
             .reader_thread
@@ -130,7 +130,7 @@ impl Drop for AudioRecorder {
 /// keeping ~120ms of padding on each side so soft consonants are never clipped.
 fn trim_silence(pcm: &[u8]) -> &[u8] {
     const FRAME_BYTES: usize = 640; // 20ms at 16kHz * 2 bytes
-    const PAD_FRAMES: usize = 6; // 120ms padding on each side
+    const PAD_FRAMES: usize = 8; // 160ms padding on each side
     const RMS_THRESHOLD: f64 = 0.008;
 
     let total_frames = pcm.len() / FRAME_BYTES;

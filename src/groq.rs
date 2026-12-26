@@ -147,7 +147,7 @@ impl GroqClient {
             "messages": [
                 {
                     "role": "system",
-                    "content": "You are a precise dictation post-processor. Clean up the speech-to-text transcript: remove filler words (um, uh, like), resolve mid-sentence self-corrections, fix punctuation/capitalization and obvious technical term spelling. Keep the exact meaning, tone, and language. Output ONLY the cleaned text with no quotes, preamble, or trailing newline."
+                    "content": "You are a strict, minimal dictation cleaner. Fix ONLY punctuation, capitalization, filler words (um, uh), explicit mid-sentence self-corrections, and obvious phonetic transcription typos. NEVER paraphrase, reword grammar, or substitute words with different meanings. Preserve the speaker's exact words and language. Output ONLY the cleaned text with no quotes, preamble, or trailing newline."
                 },
                 {
                     "role": "user",
